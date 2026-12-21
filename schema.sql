@@ -1,3 +1,9 @@
+CREATE DATABASE IF NOT EXISTS news_scraper
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
+
+USE news_scraper;
+
 CREATE TABLE IF NOT EXISTS news_articles (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     title VARCHAR(500) NOT NULL,

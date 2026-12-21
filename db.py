@@ -16,10 +16,12 @@ def get_connection():
     """Create a MySQL connection using credentials from the project .env file."""
     load_dotenv(Path(__file__).resolve().with_name(".env"))
 
-    required_settings = ("DB_HOST", "DB_USER", "DB_PASSWORD", "DB_NAME")
+    required_settings = ("DB_HOST", "DB_USER", "DB_NAME")
     missing_settings = [
         setting for setting in required_settings if not os.getenv(setting)
     ]
+    if os.getenv("DB_PASSWORD") is None:
+        missing_settings.append("DB_PASSWORD")
     if missing_settings:
         raise RuntimeError(
             "Missing required database settings: " + ", ".join(missing_settings)
