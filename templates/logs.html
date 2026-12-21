@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}Riwayat worker | News Scraper{% endblock %}
+
+{% block content %}
+    <div class="page-heading">
+        <div>
+            <h1>Riwayat worker</h1>
+            <p class="subtitle">Status dan jumlah berita baru pada setiap eksekusi.</p>
+        </div>
+    </div>
+
+    {% if error_message %}
+        <div class="error" role="alert">{{ error_message }}</div>
+    {% endif %}
+
+    <section class="panel" aria-labelledby="logs-heading">
+        <div class="panel-heading">
+            <h2 id="logs-heading">Eksekusi scraper</h2>
+        </div>
+        {% if runs %}
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Waktu run</th>
+                            <th>Artikel baru</th>
+                            <th>Status</th>
+                            <th>Catatan</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for run in runs %}
+                            <tr>
+                                <td>{{ run.run_at.strftime('%d %b %Y, %H:%M:%S') }}</td>
+                                <td>{{ run.total_new_articles }}</td>
+                                <td>
+                                    <span class="status status-{{ run.status }}">
+                                        {{ run.status }}
+                                    </span>
+                                </td>
+                                <td class="summary">{{ run.notes or '-' }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="empty">Belum ada riwayat eksekusi.</div>
+        {% endif %}
+    </section>
+{% endblock %}

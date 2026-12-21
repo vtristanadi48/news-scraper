@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+
+{% block title %}Berita terbaru | News Scraper{% endblock %}
+
+{% block content %}
+    <div class="page-heading">
+        <div>
+            <h1>Berita terbaru</h1>
+            <p class="subtitle">Kumpulan berita dari sumber scraping yang terhubung.</p>
+        </div>
+        <form method="post" action="{{ url_for('run_worker_route') }}"
+              onsubmit="const button = this.querySelector('button'); button.disabled = true; button.querySelector('.button-label').textContent = 'Sedang mengambil berita...'; button.querySelector('.spinner').hidden = false; this.querySelector('.loading-message').hidden = false;">
+            <button type="submit">
+                <span class="spinner" aria-hidden="true" hidden></span>
+                <span class="button-label">Jalankan Scraper</span>
+            </button>
+            <span class="loading-message muted" role="status" hidden>
+                Sedang mengambil berita dari 5 sumber, mohon tunggu beberapa detik...
+            </span>
+        </form>
+    </div>
+
+    {% if error_message %}
+        <div class="error" role="alert">{{ error_message }}</div>
+    {% endif %}
+
+    <section class="stats" aria-label="Ringkasan berita">
+        <div class="stat">
+            <span class="stat-label">Total berita</span>
+            <strong class="stat-value">{{ stats.total_articles }}</strong>
+        </div>
+        <div class="stat">
+            <span class="stat-label">Jumlah sumber</span>
+            <strong class="stat-value">{{ stats.source_count }}</strong>
+        </div>
+        <div class="stat">
+            <span class="stat-label">Run terakhir</span>
+            <strong class="stat-value small">
+                {{ latest_run.strftime('%d %b %Y, %H:%M') if latest_run else '-' }}
+            </strong>
+        </div>
+    </section>
+
+    <form class="filters" method="get" action="{{ url_for('index') }}">
+        <select name="source" aria-label="Filter sumber">
+            <option value="">Semua sumber</option>
+            {% for value, label in source_filters.items() %}
+                <option value="{{ value }}" {% if selected_source == value %}selected{% endif %}>
+                    {{ label }}
+                </option>
+            {% endfor %}
+        </select>
+        <input type="search" name="q" value="{{ search_query }}"
+               placeholder="Cari judul berita..." aria-label="Cari judul">
+        <button type="submit">Terapkan</button>
+        {% if selected_source or search_query %}
+            <a class="button secondary" href="{{ url_for('index') }}">Reset</a>
+        {% endif %}
+    </form>
+
+    <section class="panel" aria-labelledby="articles-heading">
+        <div class="panel-heading">
+            <h2 id="articles-heading">Daftar berita</h2>
+        </div>
+        {% if articles %}
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Judul</th>
+                            <th>Sumber</th>
+                            <th>Tanggal terbit</th>
+                            <th>Ringkasan</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for article in articles %}
+                            <tr>
+                                <td>
+                                    {% if article.url.startswith('http://') or article.url.startswith('https://') %}
+                                        <a class="article-title" href="{{ article.url }}"
+                                           target="_blank" rel="noopener noreferrer">
+                                            {{ article.title }}
+                                        </a>
+                                    {% else %}
+                                        <span class="article-title">{{ article.title }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>{{ article.source }}</td>
+                                <td>
+                                    {{ article.published_at.strftime('%d %b %Y, %H:%M')
+                                       if article.published_at else '-' }}
+                                </td>
+                                <td class="summary">
+                                    {{ article.summary or 'Ringkasan tidak tersedia' }}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="empty">Belum ada berita yang cocok dengan filter ini.</div>
+        {% endif %}
+    </section>
+{% endblock %}

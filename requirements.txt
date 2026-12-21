@@ -3,3 +3,4 @@ beautifulsoup4
 feedparser
 mysql-connector-python
 python-dotenv
+flask
