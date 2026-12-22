@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Hasil Generator | News Scraper{% endblock %}
+{% block title %}Hasil Generator | IndoNews{% endblock %}
 
 {% block content %}
     <div class="page-heading">
@@ -42,37 +42,138 @@
 
             <section class="panel" aria-labelledby="carousel-heading">
                 <div class="panel-heading">
-                    <h2 id="carousel-heading">Pratinjau carousel</h2>
+                    <h2 id="carousel-heading">Pratinjau carousel berita</h2>
+                    <p class="muted carousel-description">
+                        Rangkaian slide editorial dengan foto, poin berita, dan tautan sumber.
+                    </p>
+                </div>
+                <div class="png-toolbar">
+                    <button type="button" id="download-all-png">Unduh Semua Slide (ZIP berisi PNG)</button>
+                    <span id="png-download-status" class="png-status" role="status"></span>
                 </div>
                 <div class="carousel-grid">
                     {% for slide in slides %}
-                        <article class="slide-card">
-                            <span class="slide-number">Slide {{ loop.index }} · {{ slide.label }}</span>
-                            <h3>{{ slide.title }}</h3>
-                            {% if slide['items'] %}
-                                <ul>
-                                    {% for item in slide['items'] %}
-                                        <li>
-                                            {% if slide.label == 'Sumber & Referensi' %}
-                                                {% set parts = item.split(': ', 1) %}
-                                                <strong>{{ parts[0] }}:</strong>
-                                                {% if parts[1].startswith('http://') or parts[1].startswith('https://') %}
-                                                    <a href="{{ parts[1] }}" target="_blank" rel="noopener noreferrer">
-                                                        {{ parts[1] }}
+                        {% set card_id = 'carousel-slide-' ~ loop.index %}
+                        <div class="slide-export-item">
+                            {% if slide.type == 'cover' %}
+                                <article class="carousel-card cover-card" id="{{ card_id }}">
+                                    <div class="cover-image-area">
+                                        {% if slide.image_url %}
+                                            <img class="cover-photo"
+                                                 src="{{ url_for('image_proxy', url=slide.image_url) }}"
+                                                 alt="" crossorigin="anonymous"
+                                                 onerror="this.remove()">
+                                        {% endif %}
+                                        <span class="cover-image-label">BERITA PILIHAN</span>
+                                        <span class="cover-image-mark" aria-hidden="true">I</span>
+                                    </div>
+                                    <div class="cover-layout">
+                                        <div class="cover-brand-row">
+                                            <span class="card-kicker">{{ slide.source }}</span>
+                                            <span class="cover-series">INDONEWS</span>
+                                        </div>
+                                        <div class="cover-copy">
+                                            <span class="cover-section-label">INTI BERITA</span>
+                                            <h3 class="cover-headline{% if slide.title|length > 65 %} cover-headline-compact{% endif %}{% if slide.title|length > 95 %} cover-headline-long{% endif %}">
+                                                {{ slide.title }}
+                                            </h3>
+                                        </div>
+                                        <div class="cover-footer">
+                                            <span>{{ slide.published_at }}</span>
+                                            <span>GESER UNTUK MEMBACA&nbsp; →</span>
+                                        </div>
+                                    </div>
+                                </article>
+                            {% elif slide.type == 'point' %}
+                                <article class="carousel-card point-card{% if slide['items'][0]|length > 125 %} point-card-long{% endif %}{% if slide['items'][0]|length > 180 %} point-card-very-long{% endif %}" id="{{ card_id }}">
+                                    <div class="point-header">
+                                        <span class="point-brand">{{ slide.source }} <span>·</span> INDONEWS</span>
+                                    </div>
+                                    <div class="point-visual">
+                                        <span class="point-orbit point-orbit-one"></span>
+                                        <span class="point-orbit point-orbit-two"></span>
+                                        <span class="point-visual-number">{{ "%02d"|format(loop.index - 1) }}</span>
+                                        <span class="point-visual-caption">POIN<br>BERITA</span>
+                                    </div>
+                                    <div class="point-image-frame">
+                                        {% if slide.image_url %}
+                                            <img class="point-photo point-photo-{{ slide.image_position }}"
+                                                 src="{{ url_for('image_proxy', url=slide.image_url) }}"
+                                                 alt="" crossorigin="anonymous"
+                                                 onerror="this.remove()">
+                                        {% endif %}
+                                        <div class="point-photo-overlay"></div>
+                                        <span class="point-photo-label">RINGKASAN BERITA</span>
+                                    </div>
+                                    <div class="point-content-panel">
+                                        <div class="point-content-copy">
+                                            <p class="point-eyebrow">{{ slide.title }}</p>
+                                            <h3 class="point-heading{% if slide['items'][0]|length > 125 %} point-heading-compact{% endif %}{% if slide['items'][0]|length > 180 %} point-heading-long{% endif %}">
+                                                {{ slide['items'][0] }}
+                                            </h3>
+                                            <div class="point-card-rule"></div>
+                                        </div>
+                                    </div>
+                                    <div class="point-footer">
+                                        <span>{{ slide.published_at }}</span>
+                                        <span>{{ slide.label|upper }}</span>
+                                    </div>
+                                </article>
+                            {% else %}
+                                <article class="carousel-card source-card{% if slide.references|length > 1 %} source-card-multiple{% endif %}" id="{{ card_id }}">
+                                    <div class="source-topline">
+                                        <span class="card-kicker">SUMBER & REFERENSI</span>
+                                        <span class="source-brand-mark" aria-hidden="true">I</span>
+                                    </div>
+                                    <div class="source-title-block">
+                                        <span class="source-eyebrow">LANJUTKAN MEMBACA</span>
+                                        <h3>{{ slide.title }}</h3>
+                                        <p class="cta-copy">Buka tautan asli untuk membaca berita lengkap dari media penerbit.</p>
+                                    </div>
+                                    <div class="source-reference-list">
+                                        {% for reference in slide.references %}
+                                            <div class="source-reference">
+                                                <strong>
+                                                    {{ reference.source }} · {{ reference.published_at }}
+                                                </strong>
+                                                {% if reference.url.startswith('http://') or reference.url.startswith('https://') %}
+                                                    <a href="{{ reference.url }}" target="_blank" rel="noopener noreferrer">
+                                                        {{ reference.url }}
                                                     </a>
                                                 {% else %}
-                                                    {{ parts[1] }}
+                                                    <span>{{ reference.url }}</span>
                                                 {% endif %}
-                                            {% else %}
-                                                {{ item }}
-                                            {% endif %}
-                                        </li>
-                                    {% endfor %}
-                                </ul>
-                            {% else %}
-                                <p class="muted">Draf ringkasan berita</p>
+                                            </div>
+                                        {% endfor %}
+                                    </div>
+                                    {% if slide.qr_url %}
+                                        <div class="source-qr-panel">
+                                            <div class="source-qr"
+                                                 data-qr-url="{{ slide.qr_url }}"
+                                                 data-qr-size="{{ 96 if slide.references|length == 1 else 60 }}"
+                                                 role="img"
+                                                 aria-label="Kode QR untuk membuka berita utama"></div>
+                                            <div class="source-qr-copy">
+                                                     <strong>Pindai untuk membuka berita utama</strong>
+                                                <span>Gunakan kamera ponsel untuk membuka tautan asli.</span>
+                                            </div>
+                                        </div>
+                                    {% endif %}
+                                    <div class="source-footer">
+                                        <span>INDONEWS · RANGKUMAN BERITA</span>
+                                        <span>{{ "%02d"|format(loop.index) }}</span>
+                                    </div>
+                                </article>
                             {% endif %}
-                        </article>
+                            <div class="png-actions">
+                                <button type="button" class="download-slide-png"
+                                        data-slide-id="{{ card_id }}"
+                                        data-slide-number="{{ loop.index }}">
+                                    Unduh PNG
+                                </button>
+                                <span class="png-status slide-png-status" role="status"></span>
+                            </div>
+                        </div>
                     {% endfor %}
                 </div>
                 <textarea id="slides-copy-source" class="copy-source" readonly>{{ carousel_text }}</textarea>
@@ -84,9 +185,153 @@
                        href="{{ url_for('download_generator', kind='slides.txt', article_id=selected_ids) }}">
                         Unduh teks slide (.txt)
                     </a>
+                    <a class="button secondary"
+                       href="{{ url_for('download_generator_pptx', article_id=selected_ids) }}">
+                        Unduh PPTX
+                    </a>
                     <span id="slides-copy-feedback" class="copy-feedback" role="status"></span>
                 </div>
             </section>
         </div>
     {% endif %}
+{% endblock %}
+
+{% block page_scripts %}
+    <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <script>
+        const pngStatus = document.getElementById("png-download-status");
+        const renderTimeoutMs = 30000;
+
+        document.querySelectorAll(".source-qr").forEach(element => {
+            const url = element.dataset.qrUrl;
+            const size = Number(element.dataset.qrSize) || 96;
+            if (typeof QRCode !== "function") {
+                element.textContent = "QR tidak dapat dimuat";
+                return;
+            }
+            try {
+                new QRCode(element, {
+                    text: url,
+                    width: size,
+                    height: size,
+                    colorDark: "#32105e",
+                    colorLight: "#ffffff",
+                    correctLevel: QRCode.CorrectLevel.M
+                });
+            } catch (error) {
+                element.textContent = "QR tidak dapat dibuat";
+            }
+        });
+
+        function withTimeout(promise, message, timeoutMs = renderTimeoutMs) {
+            let timeoutId;
+            const timeout = new Promise((resolve, reject) => {
+                timeoutId = window.setTimeout(() => reject(new Error(message)), timeoutMs);
+            });
+            return Promise.race([promise, timeout]).finally(() => window.clearTimeout(timeoutId));
+        }
+
+        async function renderSlideBlob(card) {
+            if (typeof html2canvas !== "function") {
+                throw new Error("Library ekspor gambar belum termuat. Periksa koneksi lalu muat ulang halaman.");
+            }
+            const images = Array.from(card.querySelectorAll("img"));
+            await Promise.all(images.map(image => {
+                if (image.complete) {
+                    return Promise.resolve();
+                }
+                return new Promise(resolve => {
+                    let timeoutId;
+                    const finish = () => {
+                        window.clearTimeout(timeoutId);
+                        image.removeEventListener("load", finish);
+                        image.removeEventListener("error", finish);
+                        resolve();
+                    };
+                    image.addEventListener("load", finish, { once: true });
+                    image.addEventListener("error", finish, { once: true });
+                    timeoutId = window.setTimeout(finish, 8000);
+                });
+            }));
+            images.filter(image => !image.complete).forEach(image => image.remove());
+            const canvas = await withTimeout(html2canvas(card, {
+                scale: 3,
+                useCORS: true,
+                allowTaint: false,
+                backgroundColor: null
+            }), "Pembuatan gambar terlalu lama. Silakan coba lagi.");
+            const blob = await withTimeout(
+                new Promise(resolve => canvas.toBlob(resolve, "image/png")),
+                "PNG tidak berhasil dibuat. Silakan coba lagi."
+            );
+            if (!blob) {
+                throw new Error("Gambar PNG tidak dapat dibuat.");
+            }
+            return blob;
+        }
+
+        function downloadBlob(blob, filename) {
+            const objectUrl = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = objectUrl;
+            link.download = filename;
+            link.style.display = "none";
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+        }
+
+        document.querySelectorAll(".download-slide-png").forEach(button => {
+            button.addEventListener("click", async () => {
+                const card = document.getElementById(button.dataset.slideId);
+                const number = button.dataset.slideNumber.padStart(2, "0");
+                const status = button.parentElement.querySelector(".slide-png-status");
+                button.disabled = true;
+                status.textContent = "Menyiapkan PNG...";
+                try {
+                    const blob = await renderSlideBlob(card);
+                    downloadBlob(blob, `carousel-slide-${number}.png`);
+                    status.textContent = "PNG berhasil diunduh.";
+                } catch (error) {
+                    status.textContent = error.message || "PNG gagal diunduh. Silakan coba lagi.";
+                } finally {
+                    button.disabled = false;
+                }
+            });
+        });
+
+        document.getElementById("download-all-png").addEventListener("click", async event => {
+            const button = event.currentTarget;
+            const cards = Array.from(document.querySelectorAll(".carousel-card"));
+            button.disabled = true;
+            try {
+                if (typeof JSZip !== "function") {
+                    throw new Error("Library ZIP belum termuat. Periksa koneksi lalu muat ulang halaman.");
+                }
+                if (cards.length === 0) {
+                    throw new Error("Tidak ada slide untuk diunduh.");
+                }
+                const archive = new JSZip();
+                for (let index = 0; index < cards.length; index += 1) {
+                    pngStatus.textContent = `Membuat PNG slide ${index + 1} dari ${cards.length}...`;
+                    const blob = await renderSlideBlob(cards[index]);
+                    archive.file(`carousel-slide-${String(index + 1).padStart(2, "0")}.png`, blob);
+                }
+                pngStatus.textContent = "Menyusun satu file ZIP...";
+                const zipBlob = await withTimeout(
+                    archive.generateAsync({ type: "blob" }),
+                    "Paket ZIP terlalu lama dibuat. Silakan coba lagi."
+                );
+                downloadBlob(zipBlob, "carousel-slides.zip");
+                pngStatus.textContent = `${cards.length} PNG berhasil diunduh dalam carousel-slides.zip.`;
+            } catch (error) {
+                pngStatus.textContent = error.message || "Slide gagal diunduh. Silakan coba lagi.";
+            } finally {
+                button.disabled = false;
+            }
+        });
+    </script>
 {% endblock %}

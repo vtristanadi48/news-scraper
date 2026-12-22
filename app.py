@@ -2,6 +2,7 @@ import logging
 import os
 import re
 import secrets
+from io import BytesIO
 from threading import Lock
 from urllib.parse import urljoin, urlsplit
 
@@ -15,11 +16,17 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_file,
     url_for,
 )
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.util import Inches, Pt
 
 from db import get_connection
 from worker import main as run_worker
+from pptx.enum.shapes import MSO_SHAPE
 
 
 app = Flask(__name__)
@@ -51,6 +58,8 @@ ALLOWED_ARTICLE_DOMAINS = (
     "tempo.co",
     "cnbcindonesia.com",
 )
+ALLOWED_IMAGE_DOMAINS = ALLOWED_ARTICLE_DOMAINS + ("detik.net.id",)
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
 BOILERPLATE_TEXT = re.compile(
     r"\b(baca juga|baca selengkapnya|berita terkait|berita lainnya|"
     r"komentar|kolom komentar|iklan|advertisement|simak juga|"
@@ -258,10 +267,10 @@ def _clean_generator_text(text):
     return " ".join(sentences).strip()
 
 
-def _fetch_article_text(url):
+def _fetch_article_page(url):
     if not _is_allowed_article_url(url):
-        logger.info("Skipping article text fetch for an unapproved host")
-        return ""
+        logger.info("Skipping article page fetch for an unapproved host")
+        return None
 
     response = None
     try:
@@ -274,12 +283,12 @@ def _fetch_article_text(url):
         if response.is_redirect:
             location = response.headers.get("Location")
             if not location:
-                return ""
+                return None
             redirected_url = urljoin(url, location)
             response.close()
             response = None
             if not _is_allowed_article_url(redirected_url):
-                return ""
+                return None
             response = requests.get(
                 redirected_url,
                 headers={"User-Agent": ARTICLE_USER_AGENT},
@@ -287,24 +296,61 @@ def _fetch_article_text(url):
                 allow_redirects=False,
             )
         if response.status_code != 200:
-            return ""
-        return _extract_article_text(response.content)
+            return None
+        return response.content
     except requests.RequestException:
-        logger.warning("Could not retrieve article text from %s", url, exc_info=True)
-        return ""
+        logger.warning("Could not retrieve article page from %s", url, exc_info=True)
+        return None
     finally:
         if response is not None:
             response.close()
 
 
+def _is_allowed_image_url(url):
+    if not isinstance(url, str):
+        return False
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return False
+    hostname = (parsed.hostname or "").lower()
+    return (
+        parsed.scheme in {"http", "https"}
+        and parsed.username is None
+        and parsed.password is None
+        and any(
+            hostname == domain or hostname.endswith(f".{domain}")
+            for domain in ALLOWED_IMAGE_DOMAINS
+        )
+    )
+
+
+def _extract_article_image_url(html, page_url):
+    soup = BeautifulSoup(html, "html.parser")
+    for attribute, value in (("property", "og:image"), ("name", "twitter:image")):
+        meta = soup.find("meta", attrs={attribute: value})
+        image_url = meta.get("content", "").strip() if meta else ""
+        if image_url:
+            image_url = urljoin(page_url, image_url)
+            if _is_allowed_image_url(image_url):
+                return image_url
+    return ""
+
+
 def _prepare_generator_articles(articles):
     for article in articles:
         summary = (article.get("summary") or "").strip()
+        page = _fetch_article_page(article["url"])
         article["generator_content"] = (
-            _fetch_article_text(article["url"])
-            if len(summary) < 120
+            _extract_article_text(page)
+            if page is not None and len(summary) < 120
             else ""
         ) or summary
+        article["generator_image_url"] = (
+            _extract_article_image_url(page, article["url"])
+            if page is not None
+            else ""
+        )
     return articles
 
 
@@ -474,43 +520,368 @@ def _make_article_draft(articles, markdown=False):
 
 
 def _make_carousel_slides(articles):
-    if len(articles) == 1:
-        title = _generator_title(articles[0])
-    else:
-        title = f"Rangkuman {len(articles)} Berita Pilihan"
-
-    all_points = []
+    title = (
+        _generator_title(articles[0])
+        if len(articles) == 1
+        else f"Rangkuman {len(articles)} Berita Pilihan"
+    )
+    slides = [
+        {
+            "type": "cover",
+            "label": "Cover / Judul",
+            "title": title,
+            "items": [],
+            "source": articles[0]["source"],
+            "published_at": _published_label(articles[0]),
+            "image_url": articles[0].get("generator_image_url", ""),
+        }
+    ]
     seen_points = set()
     for article in articles:
-        for point in _article_sentences(article)[1:]:
-            normalized = point.casefold().strip(" .!?")
-            if normalized not in seen_points:
+        for category, points in _categorized_points(_article_sentences(article)[1:]):
+            for point in points:
+                normalized = point.casefold().strip(" .!?")
+                if normalized in seen_points:
+                    continue
                 seen_points.add(normalized)
-                all_points.append(point)
-    structured_points = [
-        f"{category}: {point}"
-        for category, points in _categorized_points(all_points)
-        for point in points
-    ]
-    key_points = structured_points[:3] or [
-        "Detail tambahan tidak tersedia pada ringkasan yang tersimpan."
-    ]
-    detail_points = structured_points[3:6]
-    contexts = [
-        f"{article['source']} | {_published_label(article)}"
+                slides.append(
+                    {
+                        "type": "point",
+                        "label": f"Poin Utama {len(slides):02d}",
+                        "title": category,
+                        "items": [point],
+                        "source": article["source"],
+                        "published_at": _published_label(article),
+                        "image_url": article.get("generator_image_url", ""),
+                        "image_position": ("center", "top", "bottom")[
+                            (len(slides) - 1) % 3
+                        ],
+                    }
+                )
+                if len(slides) == 4:
+                    break
+            if len(slides) == 4:
+                break
+        if len(slides) == 4:
+            break
+    if len(slides) == 1:
+        slides.append(
+            {
+                "type": "point",
+                "label": "Poin Utama 02",
+                "title": "Informasi tambahan",
+                "items": [
+                    "Informasi tambahan belum tersedia pada ringkasan atau isi artikel."
+                ],
+                "source": articles[0]["source"],
+                "published_at": _published_label(articles[0]),
+            }
+        )
+
+    references = [
+        {
+            "title": _generator_title(article),
+            "source": article["source"],
+            "published_at": _published_label(article),
+            "url": article["url"],
+        }
         for article in articles
     ]
-    references = [f"{article['source']}: {article['url']}" for article in articles]
-    return [
-        {"label": "Cover / Judul", "title": title, "items": []},
-        {"label": "Poin Utama", "title": "Inti Berita", "items": key_points},
+    slides.append(
         {
-            "label": "Detail / Konteks",
-            "title": "Informasi Pendukung",
-            "items": detail_points + contexts,
-        },
-        {"label": "Sumber & Referensi", "title": "Baca Sumber Asli", "items": references},
+            "type": "references",
+            "label": "Sumber & Penutup",
+            "title": "Baca berita selengkapnya",
+            "items": [
+                f"{article['source']}: {article['url']}" for article in articles
+            ],
+            "references": references,
+            "qr_url": (
+                references[0]["url"]
+                if references and _is_allowed_article_url(references[0]["url"])
+                else ""
+            ),
+        }
+    )
+    return slides
+
+
+def _set_slide_background(slide, color):
+    fill = slide.background.fill
+    fill.solid()
+    fill.fore_color.rgb = RGBColor.from_string(color)
+
+
+def _add_pptx_text(
+    slide,
+    text,
+    x,
+    y,
+    width,
+    height,
+    font_size,
+    color,
+    bold=False,
+    alignment=PP_ALIGN.LEFT,
+):
+    box = slide.shapes.add_textbox(
+        Inches(x), Inches(y), Inches(width), Inches(height)
+    )
+    frame = box.text_frame
+    frame.clear()
+    frame.word_wrap = True
+    frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+    frame.margin_left = Inches(0.04)
+    frame.margin_right = Inches(0.04)
+    frame.margin_top = Inches(0.03)
+    frame.margin_bottom = Inches(0.03)
+    paragraph = frame.paragraphs[0]
+    paragraph.text = text
+    paragraph.alignment = alignment
+    for run in paragraph.runs:
+        run.font.name = "Aptos"
+        run.font.size = Pt(font_size)
+        run.font.bold = bold
+        run.font.color.rgb = RGBColor.from_string(color)
+    return box
+
+
+def _shorten_slide_text(text, limit=230):
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    return text[: limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
+
+
+def _add_content_slide(presentation, label, title, items, page_number):
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    _set_slide_background(slide, "F7F9FC")
+    accent = slide.shapes.add_shape(
+        MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(0.13)
+    )
+    accent.fill.solid()
+    accent.fill.fore_color.rgb = RGBColor.from_string("2563EB")
+    accent.line.fill.background()
+
+    _add_pptx_text(
+        slide,
+        f"{label.upper()}  {page_number:02d}",
+        0.8,
+        0.55,
+        11.7,
+        0.35,
+        13,
+        "2563EB",
+        bold=True,
+    )
+    _add_pptx_text(
+        slide,
+        _shorten_slide_text(title, 100),
+        0.8,
+        0.95,
+        11.7,
+        0.8,
+        29,
+        "172033",
+        bold=True,
+    )
+
+    body = slide.shapes.add_textbox(
+        Inches(0.95), Inches(2.0), Inches(11.45), Inches(4.75)
+    )
+    frame = body.text_frame
+    frame.clear()
+    frame.word_wrap = True
+    frame.vertical_anchor = MSO_ANCHOR.TOP
+    frame.margin_left = Inches(0.05)
+    frame.margin_right = Inches(0.05)
+    frame.margin_top = Inches(0.05)
+    frame.margin_bottom = Inches(0.05)
+    for index, item in enumerate(items):
+        paragraph = frame.paragraphs[0] if index == 0 else frame.add_paragraph()
+        paragraph.text = f"•  {_shorten_slide_text(item)}"
+        for run in paragraph.runs:
+            run.font.name = "Aptos"
+            run.font.size = Pt(19)
+            run.font.color.rgb = RGBColor.from_string("243247")
+        paragraph.space_after = Pt(18)
+        paragraph.level = 0
+
+    _add_pptx_text(
+        slide,
+        "INDONEWS",
+        0.8,
+        7.05,
+        6.0,
+        0.2,
+        10,
+        "718096",
+        bold=True,
+    )
+    _add_pptx_text(
+        slide,
+        f"{page_number:02d}",
+        11.8,
+        7.05,
+        0.7,
+        0.2,
+        10,
+        "718096",
+        alignment=PP_ALIGN.RIGHT,
+    )
+    return slide
+
+
+def _add_reference_slide(presentation, articles):
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    _set_slide_background(slide, "14233F")
+    _add_pptx_text(
+        slide,
+        "SUMBER & REFERENSI",
+        0.8,
+        0.45,
+        11.7,
+        0.35,
+        13,
+        "93C5FD",
+        bold=True,
+    )
+    _add_pptx_text(
+        slide,
+        "Baca selengkapnya di sumber asli",
+        0.8,
+        0.8,
+        11.7,
+        0.65,
+        27,
+        "FFFFFF",
+        bold=True,
+    )
+
+    positions = [
+        (0.8 + (index % 2) * 5.95, 1.75 + (index // 2) * 1.62)
+        for index in range(len(articles))
     ]
+    for article, (x, y) in zip(articles, positions):
+        card = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE, Inches(x), Inches(y), Inches(5.65), Inches(1.42)
+        )
+        card.fill.solid()
+        card.fill.fore_color.rgb = RGBColor.from_string("203451")
+        card.line.color.rgb = RGBColor.from_string("3B5272")
+
+        _add_pptx_text(
+            slide,
+            f"{article['source']} · {_published_label(article)}",
+            x + 0.18,
+            y + 0.12,
+            5.25,
+            0.32,
+            13,
+            "BFDBFE",
+            bold=True,
+        )
+        url_box = _add_pptx_text(
+            slide,
+            article["url"],
+            x + 0.18,
+            y + 0.48,
+            5.25,
+            0.78,
+            12,
+            "FFFFFF",
+        )
+        if article["url"].startswith(("http://", "https://")):
+            url_box.text_frame.paragraphs[0].runs[0].hyperlink.address = article["url"]
+
+    _add_pptx_text(
+        slide,
+        "Terima kasih telah membaca.",
+        0.8,
+        6.85,
+        11.7,
+        0.35,
+        14,
+        "BFDBFE",
+    )
+    return slide
+
+
+def _build_carousel_pptx(articles):
+    carousel = _make_carousel_slides(articles)
+    presentation = Presentation()
+    presentation.slide_width = Inches(13.333)
+    presentation.slide_height = Inches(7.5)
+
+    cover = presentation.slides.add_slide(presentation.slide_layouts[6])
+    _set_slide_background(cover, "14233F")
+    accent = cover.shapes.add_shape(
+        MSO_SHAPE.RECTANGLE, Inches(0.8), Inches(1.1), Inches(0.12), Inches(4.8)
+    )
+    accent.fill.solid()
+    accent.fill.fore_color.rgb = RGBColor.from_string("38BDF8")
+    accent.line.fill.background()
+    _add_pptx_text(
+        cover,
+        "INDONEWS  ·  CAROUSEL BERITA",
+        1.2,
+        1.0,
+        11.2,
+        0.4,
+        13,
+        "93C5FD",
+        bold=True,
+    )
+    _add_pptx_text(
+        cover,
+        _shorten_slide_text(carousel[0]["title"], 180),
+        1.2,
+        1.75,
+        11.1,
+        3.2,
+        34,
+        "FFFFFF",
+        bold=True,
+    )
+    cover_sources = " · ".join(dict.fromkeys(article["source"] for article in articles))
+    cover_dates = " · ".join(
+        dict.fromkeys(_published_label(article) for article in articles)
+    )
+    _add_pptx_text(
+        cover,
+        f"Sumber: {cover_sources}\n{cover_dates}",
+        1.2,
+        5.35,
+        11.1,
+        0.85,
+        15,
+        "CBD5E1",
+    )
+
+    page_number = 1
+    for section in carousel[1:-1]:
+        items = section["items"] or [
+            "Detail tambahan tidak tersedia pada ringkasan yang tersimpan."
+        ]
+        chunks = [items[index:index + 4] for index in range(0, len(items), 4)]
+        for chunk_index, chunk in enumerate(chunks):
+            title = section["title"]
+            if chunk_index:
+                title = f"{title} (lanjutan)"
+            _add_content_slide(
+                presentation,
+                section["label"],
+                title,
+                chunk,
+                page_number,
+            )
+            page_number += 1
+
+    _add_reference_slide(presentation, articles)
+    output = BytesIO()
+    presentation.save(output)
+    output.seek(0)
+    return output
 
 
 def _render_generator(article_ids, result_page=False):
@@ -657,6 +1028,107 @@ def download_generator(kind):
         mimetype="text/markdown" if kind == "article.md" else "text/plain",
         headers={"Content-Disposition": f'attachment; filename="{kind}"'},
     )
+
+
+@app.get("/generator/download-pptx")
+def download_generator_pptx():
+    values = request.args.getlist("article_id")
+    values.extend(request.args.getlist("article_ids"))
+    article_ids = _parse_article_ids(values)
+    if not article_ids or len(article_ids) > GENERATOR_SELECTION_LIMIT:
+        return "Pilih antara satu dan lima berita terlebih dahulu.", 400
+
+    try:
+        articles = _prepare_generator_articles(_fetch_articles_by_ids(article_ids))
+    except (mysql.connector.Error, RuntimeError, ValueError):
+        logger.exception("Could not load articles for PowerPoint export")
+        return "Data berita tidak dapat dimuat.", 503
+    if not articles:
+        return "Berita yang dipilih tidak ditemukan.", 404
+
+    try:
+        output = _build_carousel_pptx(articles)
+    except (KeyError, TypeError, ValueError):
+        logger.exception("Could not generate PowerPoint carousel")
+        return "File PowerPoint tidak dapat dibuat.", 500
+
+    return send_file(
+        output,
+        mimetype=(
+            "application/vnd.openxmlformats-officedocument."
+            "presentationml.presentation"
+        ),
+        as_attachment=True,
+        download_name=f"carousel-{articles[0]['id']}.pptx",
+    )
+
+
+@app.get("/image-proxy")
+def image_proxy():
+    image_url = request.args.get("url", "")
+    if not _is_allowed_image_url(image_url):
+        return "Image URL tidak diizinkan.", 404
+
+    response = None
+    try:
+        response = requests.get(
+            image_url,
+            headers={"User-Agent": ARTICLE_USER_AGENT},
+            timeout=ARTICLE_REQUEST_TIMEOUT,
+            allow_redirects=False,
+            stream=True,
+        )
+        if response.is_redirect:
+            location = response.headers.get("Location")
+            if not location:
+                return "Gambar tidak ditemukan.", 404
+            redirected_url = urljoin(image_url, location)
+            response.close()
+            response = None
+            if not _is_allowed_image_url(redirected_url):
+                return "URL pengalihan gambar tidak diizinkan.", 404
+            response = requests.get(
+                redirected_url,
+                headers={"User-Agent": ARTICLE_USER_AGENT},
+                timeout=ARTICLE_REQUEST_TIMEOUT,
+                allow_redirects=False,
+                stream=True,
+            )
+
+        content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
+        if response.status_code != 200 or content_type not in {
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/gif",
+        }:
+            return "Gambar tidak tersedia.", 404
+
+        content_length = response.headers.get("Content-Length")
+        if content_length and int(content_length) > MAX_IMAGE_BYTES:
+            return "Ukuran gambar terlalu besar.", 413
+
+        image_data = bytearray()
+        for chunk in response.iter_content(chunk_size=64 * 1024):
+            image_data.extend(chunk)
+            if len(image_data) > MAX_IMAGE_BYTES:
+                return "Ukuran gambar terlalu besar.", 413
+        if not image_data:
+            return "Gambar tidak tersedia.", 404
+        return Response(
+            bytes(image_data),
+            mimetype=content_type,
+            headers={
+                "Cache-Control": "public, max-age=3600",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+    except (requests.RequestException, ValueError):
+        logger.warning("Could not proxy article image", exc_info=True)
+        return "Gambar tidak dapat dimuat.", 404
+    finally:
+        if response is not None:
+            response.close()
 
 
 @app.post("/run-worker")

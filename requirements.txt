@@ -4,3 +4,4 @@ feedparser
 mysql-connector-python
 python-dotenv
 flask
+python-pptx
