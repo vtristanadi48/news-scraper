@@ -2,6 +2,7 @@ import logging
 import os
 import re
 import secrets
+from datetime import timedelta, timezone
 from io import BytesIO
 from threading import Lock
 from urllib.parse import urljoin, urlsplit
@@ -33,6 +34,7 @@ app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
 logger = logging.getLogger(__name__)
 worker_lock = Lock()
+WIB = timezone(timedelta(hours=7))
 
 SOURCE_FILTERS = {
     "antara": ("ANTARA News", "Antara", "ANTARA"),
@@ -413,8 +415,17 @@ def _categorized_points(sentences):
     return [(label, points) for label, points in categories.items() if points]
 
 
+def _wib_datetime(published_at):
+    if published_at is None:
+        return None
+    if published_at.tzinfo is None:
+        # Scraped publication dates are stored as naive UTC in MySQL DATETIME.
+        published_at = published_at.replace(tzinfo=timezone.utc)
+    return published_at.astimezone(WIB)
+
+
 def _published_label(article):
-    published_at = article.get("published_at")
+    published_at = _wib_datetime(article.get("published_at"))
     return (
         published_at.strftime("%d %B %Y, %H:%M")
         if published_at
@@ -884,7 +895,12 @@ def _build_carousel_pptx(articles):
     return output
 
 
-def _render_generator(article_ids, result_page=False):
+def _render_generator(
+    article_ids,
+    result_page=False,
+    search_query="",
+    selected_ids=None,
+):
     connection = None
     cursor = None
     try:
@@ -895,15 +911,45 @@ def _render_generator(article_ids, result_page=False):
         if not result_page:
             connection = get_connection()
             cursor = connection.cursor(dictionary=True)
+            query_parameters = []
+            where_clauses = []
+            if search_query:
+                where_clauses.append("title LIKE %s")
+                query_parameters.append(f"%{search_query}%")
+            retained_ids = _parse_article_ids(selected_ids or [])
+            if search_query and retained_ids:
+                where_clauses.append(
+                    "id IN (" + ", ".join(["%s"] * len(retained_ids)) + ")"
+                )
+                query_parameters.extend(retained_ids)
+            where_sql = (
+                "WHERE " + " OR ".join(where_clauses) if where_clauses else ""
+            )
+            order_sql = "COALESCE(published_at, created_at) DESC, created_at DESC"
+            if not search_query and retained_ids:
+                placeholders = ", ".join(["%s"] * len(retained_ids))
+                order_sql = (
+                    f"(id IN ({placeholders})) DESC, " + order_sql
+                )
+                query_parameters.extend(retained_ids)
             cursor.execute(
-                """
+                f"""
                 SELECT id, title, source, published_at
                 FROM news_articles
-                ORDER BY COALESCE(published_at, created_at) DESC, created_at DESC
+                {where_sql}
+                ORDER BY {order_sql}
                 LIMIT 100
-                """
+                """,
+                tuple(query_parameters),
             )
             available_articles = cursor.fetchall()
+            for article in available_articles:
+                localized_date = _wib_datetime(article.get("published_at"))
+                article["published_at_display"] = (
+                    localized_date.strftime("%d %b %Y, %H:%M")
+                    if localized_date
+                    else "Tanggal tidak tercatat"
+                )
     except (mysql.connector.Error, RuntimeError, ValueError):
         logger.exception("Could not load articles for the content generator")
         return (
@@ -911,7 +957,8 @@ def _render_generator(article_ids, result_page=False):
                 "generator_result.html" if result_page else "generator.html",
                 available_articles=[],
                 selected_articles=[],
-                selected_ids=[],
+                selected_ids=_parse_article_ids(selected_ids or []),
+                search_query=search_query,
                 article_text="",
                 carousel_text="",
                 slides=[],
@@ -927,7 +974,11 @@ def _render_generator(article_ids, result_page=False):
         if connection is not None:
             connection.close()
 
-    selected_ids = [article["id"] for article in selected_articles]
+    selected_ids = (
+        [article["id"] for article in selected_articles]
+        if result_page
+        else _parse_article_ids(selected_ids or [])
+    )
     if result_page and not selected_articles:
         flash("Berita yang dipilih tidak ditemukan. Silakan pilih ulang.", "warning")
         return redirect(url_for("generator"))
@@ -946,6 +997,7 @@ def _render_generator(article_ids, result_page=False):
         available_articles=available_articles,
         selected_articles=selected_articles,
         selected_ids=selected_ids,
+        search_query=search_query,
         article_text=article_text,
         carousel_text=carousel_text,
         slides=slides,
@@ -967,6 +1019,15 @@ def generator():
             )
             return redirect(url_for("generator"))
         return redirect(url_for("generator_result", article_id=article_ids))
+
+    if "q" in request.args:
+        search_query = request.args.get("q", "").strip()[:200]
+        selected_ids = _parse_article_ids(request.args.getlist("selected_id"))
+        return _render_generator(
+            [],
+            search_query=search_query,
+            selected_ids=selected_ids,
+        )
 
     values = request.args.getlist("article_id")
     values.extend(request.args.getlist("article_ids"))
@@ -1222,6 +1283,13 @@ def index():
             tuple(parameters),
         )
         articles = cursor.fetchall()
+        for article in articles:
+            localized_date = _wib_datetime(article.get("published_at"))
+            article["published_at_display"] = (
+                localized_date.strftime("%d %b %Y, %H:%M")
+                if localized_date
+                else "-"
+            )
     except (mysql.connector.Error, RuntimeError, ValueError):
         return _database_error_response(
             "index.html",

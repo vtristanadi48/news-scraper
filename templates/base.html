@@ -197,6 +197,32 @@
         .selection-title { font-weight: 650; }
         .selection-meta { display: block; color: var(--muted); font-size: 13px; }
         .generator-actions { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 20px 18px; }
+        .generator-search { margin-bottom: 14px; }
+        .generator-search button { min-width: 90px; }
+        .generator-selection-form { padding-bottom: 100px; }
+        .generator-selection-bar {
+            position: fixed;
+            z-index: 20;
+            right: 24px;
+            left: auto;
+            bottom: 18px;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 12px 16px;
+            border: 1px solid #e8dcf5;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, .97);
+            box-shadow: 0 12px 36px rgba(50, 16, 94, .18);
+            backdrop-filter: blur(10px);
+        }
+        .generator-selection-bar[hidden] { display: none; }
+        .generator-selection-bar:not([hidden]) { animation: selection-rise .22s ease-out both; }
+        @keyframes selection-rise {
+            from { opacity: 0; transform: translateY(18px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .generator-selection-count { color: #6b5b80; font-size: 13px; font-weight: 600; }
         .draft-preview { margin: 0; padding: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
         .copy-source {
             position: absolute;
@@ -594,7 +620,7 @@
             margin: 0;
             color: #32105e;
             font-size: 18px;
-            font-weight: 850;
+            font-weight: 400;
             line-height: 1.23;
             overflow-wrap: anywhere;
         }
@@ -709,6 +735,14 @@
             th, td { padding: 12px; }
             .generator-actions { padding-right: 14px; padding-left: 14px; }
             .selection-list { padding-right: 14px; padding-left: 14px; }
+            .generator-selection-bar {
+                right: 12px;
+                bottom: 12px;
+                left: 12px;
+                justify-content: space-between;
+            }
+            .generator-selection-bar button { min-height: 42px; padding: 8px 10px; }
+            .generator-selection-count { font-size: 12px; }
         }
     </style>
 </head>

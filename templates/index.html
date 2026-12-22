@@ -87,10 +87,7 @@
                                     {% endif %}
                                 </td>
                                 <td>{{ article.source }}</td>
-                                <td>
-                                    {{ article.published_at.strftime('%d %b %Y, %H:%M')
-                                       if article.published_at else '-' }}
-                                </td>
+                                <td>{{ article.published_at_display }}</td>
                                 <td class="summary">
                                     {{ article.summary or 'Ringkasan tidak tersedia' }}
                                 </td>

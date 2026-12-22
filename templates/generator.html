@@ -14,10 +14,24 @@
         <div class="error" role="alert">{{ error_message }}</div>
     {% endif %}
 
-    <form method="post" action="{{ url_for('generator') }}" class="generator-layout">
+    <form class="filters generator-search" method="get" action="{{ url_for('generator') }}"
+          id="generator-search-form">
+        <input type="search" name="q" value="{{ search_query }}"
+               placeholder="Cari judul berita..." aria-label="Cari judul berita">
+        <button type="submit">Cari</button>
+        {% if search_query %}
+            <a class="button secondary" href="{{ url_for('generator') }}">Reset</a>
+        {% endif %}
+    </form>
+
+    <form method="post" action="{{ url_for('generator') }}"
+          class="generator-layout generator-selection-form" id="generator-selection-form">
         <section class="panel" aria-labelledby="select-articles-heading">
             <div class="panel-heading">
-                <h2 id="select-articles-heading">1. Pilih berita</h2>
+                <h2 id="select-articles-heading">
+                    1. Pilih berita
+                    {% if search_query %}<span class="muted">· hasil pencarian: {{ available_articles|length }}</span>{% endif %}
+                </h2>
             </div>
             {% if available_articles %}
                 <div class="selection-list">
@@ -28,23 +42,72 @@
                                    {% if not article.id in selected_ids and selected_ids|length >= 5 %}disabled{% endif %}>
                             <span>
                                 <span class="selection-title">{{ article.title }}</span>
-                                <span class="selection-meta">
-                                    {{ article.source }} ·
-                                    {{ article.published_at.strftime('%d %b %Y, %H:%M')
-                                       if article.published_at else 'Tanggal tidak tercatat' }}
-                                </span>
+                                <span class="selection-meta">{{ article.source }} · {{ article.published_at_display }}</span>
                             </span>
                         </label>
                     {% endfor %}
-                </div>
-                <div class="generator-actions">
-                    <button type="submit">Buat Draf &amp; Carousel</button>
-                    <span class="muted">Maksimal 5 berita per generator.</span>
                 </div>
             {% else %}
                 <div class="empty">Belum ada berita untuk diproses.</div>
             {% endif %}
         </section>
+        {% if available_articles %}
+            <div class="generator-selection-bar" id="generator-selection-bar" hidden>
+                <span class="generator-selection-count" id="generator-selection-count" aria-live="polite">
+                    0 berita dipilih · Maksimal 5
+                </span>
+                <button type="submit" id="create-draft-button" disabled>
+                    Buat Draf &amp; Carousel
+                </button>
+            </div>
+        {% endif %}
     </form>
 
+{% endblock %}
+{% block page_scripts %}
+    <script>
+        const selectionForm = document.getElementById("generator-selection-form");
+        const searchForm = document.getElementById("generator-search-form");
+        const selectionBar = document.getElementById("generator-selection-bar");
+        if (selectionForm && selectionBar) {
+            const countLabel = document.getElementById("generator-selection-count");
+            const createButton = document.getElementById("create-draft-button");
+            const articleCheckboxes = Array.from(
+                selectionForm.querySelectorAll('input[name="article_ids"]')
+            );
+            const maximumSelection = 5;
+
+            function updateSelectionBar() {
+                const checked = articleCheckboxes.filter(checkbox => checkbox.checked);
+                const atLimit = checked.length >= maximumSelection;
+                articleCheckboxes.forEach(checkbox => {
+                    if (!checkbox.checked) {
+                        checkbox.disabled = atLimit;
+                    }
+                });
+                countLabel.textContent = `${checked.length} berita dipilih · Maksimal ${maximumSelection}`;
+                selectionBar.hidden = checked.length === 0;
+                createButton.disabled = checked.length === 0;
+            }
+
+            articleCheckboxes.forEach(checkbox => {
+                checkbox.addEventListener("change", updateSelectionBar);
+            });
+            if (searchForm) {
+                searchForm.addEventListener("submit", () => {
+                    searchForm.querySelectorAll('input[name="selected_id"]').forEach(input => input.remove());
+                    articleCheckboxes
+                        .filter(checkbox => checkbox.checked)
+                        .forEach(checkbox => {
+                            const input = document.createElement("input");
+                            input.type = "hidden";
+                            input.name = "selected_id";
+                            input.value = checkbox.value;
+                            searchForm.appendChild(input);
+                        });
+                });
+            }
+            updateSelectionBar();
+        }
+    </script>
 {% endblock %}
