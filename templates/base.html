@@ -180,15 +180,70 @@
         .status-success { background: #dcfce7; color: #166534; }
         .status-partial { background: #fef3c7; color: #92400e; }
         .status-failed { background: #fee2e2; color: #991b1b; }
+        .generator-layout { display: grid; gap: 20px; }
+        .selected-summary { margin: -10px 0 16px; }
+        .selection-list { display: grid; gap: 8px; padding: 16px 20px; }
+        .selection-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            padding: 10px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: #fff;
+        }
+        .selection-item input { flex: 0 0 auto; min-height: 0; margin: 4px 0 0; }
+        .selection-title { font-weight: 650; }
+        .selection-meta { display: block; color: var(--muted); font-size: 13px; }
+        .generator-actions { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 20px 18px; }
+        .draft-preview { margin: 0; padding: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .copy-source {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            border: 0;
+            clip: rect(0, 0, 0, 0);
+            overflow: hidden;
+        }
+        .carousel-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+            gap: 14px;
+            padding: 18px;
+        }
+        .slide-card {
+            display: flex;
+            min-height: 280px;
+            flex-direction: column;
+            padding: 20px;
+            border: 1px solid #dbe5f4;
+            border-radius: 12px;
+            background: linear-gradient(145deg, #fff, #f3f7ff);
+        }
+        .slide-number {
+            color: var(--accent);
+            font-size: 12px;
+            font-weight: 750;
+            letter-spacing: .06em;
+            text-transform: uppercase;
+        }
+        .slide-card h3 { margin: 14px 0 10px; font-size: 19px; line-height: 1.35; }
+        .slide-card ul { margin: 0; padding-left: 18px; }
+        .slide-card li { margin: 0 0 10px; overflow-wrap: anywhere; }
+        .slide-card li a { overflow-wrap: anywhere; }
+        .copy-feedback { min-height: 22px; color: #166534; font-size: 13px; }
         @media (max-width: 700px) {
-            .nav { min-height: 58px; }
-            .nav-links { gap: 12px; }
+            .nav { min-height: 58px; flex-wrap: wrap; padding: 8px 0; }
+            .nav-links { flex-wrap: wrap; gap: 8px 12px; font-size: 14px; }
             .stats { grid-template-columns: 1fr; gap: 10px; }
             .stat { padding: 14px 16px; }
             .stat-value { font-size: 21px; }
             .page-heading { align-items: flex-start; flex-direction: column; }
             main.container { padding-top: 25px; }
             th, td { padding: 12px; }
+            .generator-actions { padding-right: 14px; padding-left: 14px; }
+            .selection-list { padding-right: 14px; padding-left: 14px; }
         }
     </style>
 </head>
@@ -201,6 +256,8 @@
                    class="{{ 'active' if request.endpoint == 'index' else '' }}">Berita</a>
                 <a href="{{ url_for('logs') }}"
                    class="{{ 'active' if request.endpoint == 'logs' else '' }}">Riwayat worker</a>
+                <a href="{{ url_for('generator') }}"
+                   class="{{ 'active' if request.endpoint == 'generator' or request.endpoint == 'download_generator' else '' }}">Generator</a>
             </div>
         </nav>
     </header>
@@ -215,5 +272,23 @@
         {% endwith %}
         {% block content %}{% endblock %}
     </main>
+    <script>
+        async function copyFromElement(elementId, feedbackId) {
+            const text = document.getElementById(elementId).value;
+            const feedback = document.getElementById(feedbackId);
+            try {
+                await navigator.clipboard.writeText(text);
+                feedback.textContent = "Berhasil disalin.";
+            } catch (error) {
+                const source = document.getElementById(elementId);
+                source.select();
+                source.setSelectionRange(0, source.value.length);
+                const copied = document.execCommand("copy");
+                feedback.textContent = copied
+                    ? "Berhasil disalin."
+                    : "Gagal menyalin. Silakan salin teks secara manual.";
+            }
+        }
+    </script>
 </body>
 </html>

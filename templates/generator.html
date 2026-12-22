@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}Generator Carousel & Artikel | News Scraper{% endblock %}
+
+{% block content %}
+    <div class="page-heading">
+        <div>
+            <h1>Generator Carousel &amp; Artikel</h1>
+            <p class="subtitle">Pilih hingga lima berita, lalu lanjutkan untuk melihat draf di halaman hasil.</p>
+        </div>
+    </div>
+
+    {% if error_message %}
+        <div class="error" role="alert">{{ error_message }}</div>
+    {% endif %}
+
+    <form method="post" action="{{ url_for('generator') }}" class="generator-layout">
+        <section class="panel" aria-labelledby="select-articles-heading">
+            <div class="panel-heading">
+                <h2 id="select-articles-heading">1. Pilih berita</h2>
+            </div>
+            {% if available_articles %}
+                <div class="selection-list">
+                    {% for article in available_articles %}
+                        <label class="selection-item">
+                            <input type="checkbox" name="article_ids" value="{{ article.id }}"
+                                   {% if article.id in selected_ids %}checked{% endif %}
+                                   {% if not article.id in selected_ids and selected_ids|length >= 5 %}disabled{% endif %}>
+                            <span>
+                                <span class="selection-title">{{ article.title }}</span>
+                                <span class="selection-meta">
+                                    {{ article.source }} ·
+                                    {{ article.published_at.strftime('%d %b %Y, %H:%M')
+                                       if article.published_at else 'Tanggal tidak tercatat' }}
+                                </span>
+                            </span>
+                        </label>
+                    {% endfor %}
+                </div>
+                <div class="generator-actions">
+                    <button type="submit">Buat Draf &amp; Carousel</button>
+                    <span class="muted">Maksimal 5 berita per generator.</span>
+                </div>
+            {% else %}
+                <div class="empty">Belum ada berita untuk diproses.</div>
+            {% endif %}
+        </section>
+    </form>
+
+{% endblock %}

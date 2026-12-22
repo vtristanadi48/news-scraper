@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+
+{% block title %}Hasil Generator | News Scraper{% endblock %}
+
+{% block content %}
+    <div class="page-heading">
+        <div>
+            <h1>Hasil Generator</h1>
+            <p class="subtitle">Draf disusun dari berita yang dipilih, tanpa menambahkan informasi di luar sumber.</p>
+        </div>
+        <a class="button secondary" href="{{ url_for('generator') }}">Kembali memilih berita</a>
+    </div>
+
+    {% if error_message %}
+        <div class="error" role="alert">{{ error_message }}</div>
+    {% elif selected_articles %}
+        <div class="selected-summary muted">
+            Berita terpilih: {{ selected_articles|length }}
+        </div>
+        <div class="generator-layout">
+            <section class="panel" aria-labelledby="article-draft-heading">
+                <div class="panel-heading">
+                    <h2 id="article-draft-heading">Draf artikel</h2>
+                </div>
+                <pre class="draft-preview">{{ article_text }}</pre>
+                <textarea id="article-copy-source" class="copy-source" readonly>{{ article_text }}</textarea>
+                <div class="generator-actions">
+                    <button type="button" onclick="copyFromElement('article-copy-source', 'article-copy-feedback')">
+                        Salin Artikel
+                    </button>
+                    <a class="button secondary"
+                       href="{{ url_for('download_generator', kind='article.txt', article_id=selected_ids) }}">
+                        Unduh .txt
+                    </a>
+                    <a class="button secondary"
+                       href="{{ url_for('download_generator', kind='article.md', article_id=selected_ids) }}">
+                        Unduh .md
+                    </a>
+                    <span id="article-copy-feedback" class="copy-feedback" role="status"></span>
+                </div>
+            </section>
+
+            <section class="panel" aria-labelledby="carousel-heading">
+                <div class="panel-heading">
+                    <h2 id="carousel-heading">Pratinjau carousel</h2>
+                </div>
+                <div class="carousel-grid">
+                    {% for slide in slides %}
+                        <article class="slide-card">
+                            <span class="slide-number">Slide {{ loop.index }} · {{ slide.label }}</span>
+                            <h3>{{ slide.title }}</h3>
+                            {% if slide['items'] %}
+                                <ul>
+                                    {% for item in slide['items'] %}
+                                        <li>
+                                            {% if slide.label == 'Sumber & Referensi' %}
+                                                {% set parts = item.split(': ', 1) %}
+                                                <strong>{{ parts[0] }}:</strong>
+                                                {% if parts[1].startswith('http://') or parts[1].startswith('https://') %}
+                                                    <a href="{{ parts[1] }}" target="_blank" rel="noopener noreferrer">
+                                                        {{ parts[1] }}
+                                                    </a>
+                                                {% else %}
+                                                    {{ parts[1] }}
+                                                {% endif %}
+                                            {% else %}
+                                                {{ item }}
+                                            {% endif %}
+                                        </li>
+                                    {% endfor %}
+                                </ul>
+                            {% else %}
+                                <p class="muted">Draf ringkasan berita</p>
+                            {% endif %}
+                        </article>
+                    {% endfor %}
+                </div>
+                <textarea id="slides-copy-source" class="copy-source" readonly>{{ carousel_text }}</textarea>
+                <div class="generator-actions">
+                    <button type="button" onclick="copyFromElement('slides-copy-source', 'slides-copy-feedback')">
+                        Salin Semua Slide
+                    </button>
+                    <a class="button secondary"
+                       href="{{ url_for('download_generator', kind='slides.txt', article_id=selected_ids) }}">
+                        Unduh teks slide (.txt)
+                    </a>
+                    <span id="slides-copy-feedback" class="copy-feedback" role="status"></span>
+                </div>
+            </section>
+        </div>
+    {% endif %}
+{% endblock %}
