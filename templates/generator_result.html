@@ -85,7 +85,7 @@
                                     </div>
                                 </article>
                             {% elif slide.type == 'point' %}
-                                <article class="carousel-card point-card{% if slide['items'][0]|length > 125 %} point-card-long{% endif %}{% if slide['items'][0]|length > 180 %} point-card-very-long{% endif %}" id="{{ card_id }}">
+                                <article class="carousel-card point-card" id="{{ card_id }}">
                                     <div class="point-header">
                                         <span class="point-brand">{{ slide.source }} <span>·</span> INDONEWS</span>
                                     </div>
@@ -97,7 +97,7 @@
                                     </div>
                                     <div class="point-image-frame">
                                         {% if slide.image_url %}
-                                            <img class="point-photo point-photo-{{ slide.image_position }}"
+                                            <img class="point-photo"
                                                  src="{{ url_for('image_proxy', url=slide.image_url) }}"
                                                  alt="" crossorigin="anonymous"
                                                  onerror="this.remove()">
@@ -108,7 +108,7 @@
                                     <div class="point-content-panel">
                                         <div class="point-content-copy">
                                             <p class="point-eyebrow">{{ slide.title }}</p>
-                                            <h3 class="point-heading{% if slide['items'][0]|length > 125 %} point-heading-compact{% endif %}{% if slide['items'][0]|length > 180 %} point-heading-long{% endif %}">
+                                            <h3 class="point-heading{% if slide['items'][0]|length > 100 %} point-heading-compact{% endif %}{% if slide['items'][0]|length > 160 %} point-heading-long{% endif %}">
                                                 {{ slide['items'][0] }}
                                             </h3>
                                             <div class="point-card-rule"></div>

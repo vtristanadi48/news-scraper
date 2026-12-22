@@ -564,9 +564,6 @@ def _make_carousel_slides(articles):
                         "source": article["source"],
                         "published_at": _published_label(article),
                         "image_url": article.get("generator_image_url", ""),
-                        "image_position": ("center", "top", "bottom")[
-                            (len(slides) - 1) % 3
-                        ],
                     }
                 )
                 if len(slides) == 4:
