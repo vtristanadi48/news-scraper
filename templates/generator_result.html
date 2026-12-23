@@ -54,7 +54,7 @@
                 <div class="carousel-grid">
                     {% for slide in slides %}
                         {% set card_id = 'carousel-slide-' ~ loop.index %}
-                        <div class="slide-export-item">
+                        <div class="slide-export-item" {% if not loop.first %}hidden{% endif %}>
                             {% if slide.type == 'cover' %}
                                 <article class="carousel-card cover-card" id="{{ card_id }}">
                                     <div class="cover-image-area">
@@ -165,17 +165,24 @@
                                     </div>
                                 </article>
                             {% endif %}
-                            <div class="png-actions">
-                                <button type="button" class="download-slide-png"
-                                        data-slide-id="{{ card_id }}"
-                                        data-slide-number="{{ loop.index }}">
-                                    Unduh PNG
-                                </button>
-                                <span class="png-status slide-png-status" role="status"></span>
-                            </div>
                         </div>
                     {% endfor %}
                 </div>
+                {% if slides %}
+                    <div class="carousel-controls" aria-label="Navigasi slide">
+                        <button type="button" id="previous-slide" class="carousel-arrow" aria-label="Slide sebelumnya">
+                            &larr;
+                        </button>
+                        <span id="carousel-position" class="carousel-position" aria-live="polite">
+                            Slide 1 dari {{ slides|length }}
+                        </span>
+                        <button type="button" id="next-slide" class="carousel-arrow" aria-label="Slide berikutnya">
+                            &rarr;
+                        </button>
+                        <button type="button" id="download-current-png">Unduh PNG</button>
+                        <span id="current-slide-png-status" class="png-status" role="status"></span>
+                    </div>
+                {% endif %}
                 <textarea id="slides-copy-source" class="copy-source" readonly>{{ carousel_text }}</textarea>
                 <div class="generator-actions">
                     <button type="button" onclick="copyFromElement('slides-copy-source', 'slides-copy-feedback')">
@@ -284,40 +291,75 @@
             window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
         }
 
-        document.querySelectorAll(".download-slide-png").forEach(button => {
-            button.addEventListener("click", async () => {
-                const card = document.getElementById(button.dataset.slideId);
-                const number = button.dataset.slideNumber.padStart(2, "0");
-                const status = button.parentElement.querySelector(".slide-png-status");
-                button.disabled = true;
-                status.textContent = "Menyiapkan PNG...";
-                try {
-                    const blob = await renderSlideBlob(card);
-                    downloadBlob(blob, `carousel-slide-${number}.png`);
-                    status.textContent = "PNG berhasil diunduh.";
-                } catch (error) {
-                    status.textContent = error.message || "PNG gagal diunduh. Silakan coba lagi.";
-                } finally {
-                    button.disabled = false;
-                }
+        const slideItems = Array.from(document.querySelectorAll(".slide-export-item"));
+        const slideCards = slideItems.map(item => item.querySelector(".carousel-card"));
+        const previousSlideButton = document.getElementById("previous-slide");
+        const nextSlideButton = document.getElementById("next-slide");
+        const currentSlideButton = document.getElementById("download-current-png");
+        const carouselPosition = document.getElementById("carousel-position");
+        const currentSlideStatus = document.getElementById("current-slide-png-status");
+        let currentSlideIndex = 0;
+
+        function showSlide(index) {
+            currentSlideIndex = index;
+            slideItems.forEach((item, itemIndex) => {
+                item.hidden = itemIndex !== currentSlideIndex;
             });
+            carouselPosition.textContent = `Slide ${currentSlideIndex + 1} dari ${slideItems.length}`;
+            previousSlideButton.disabled = currentSlideIndex === 0;
+            nextSlideButton.disabled = currentSlideIndex === slideItems.length - 1;
+            currentSlideStatus.textContent = "";
+        }
+
+        previousSlideButton.addEventListener("click", () => {
+            if (currentSlideIndex > 0) {
+                showSlide(currentSlideIndex - 1);
+            }
+        });
+
+        nextSlideButton.addEventListener("click", () => {
+            if (currentSlideIndex < slideItems.length - 1) {
+                showSlide(currentSlideIndex + 1);
+            }
+        });
+
+        currentSlideButton.addEventListener("click", async () => {
+            const slideNumber = currentSlideIndex + 1;
+            currentSlideButton.disabled = true;
+            currentSlideStatus.textContent = "Menyiapkan PNG...";
+            try {
+                const blob = await renderSlideBlob(slideCards[currentSlideIndex]);
+                downloadBlob(blob, `carousel-slide-${String(slideNumber).padStart(2, "0")}.png`);
+                currentSlideStatus.textContent = `PNG slide ${slideNumber} berhasil diunduh.`;
+            } catch (error) {
+                currentSlideStatus.textContent = error.message || "PNG gagal diunduh. Silakan coba lagi.";
+            } finally {
+                currentSlideButton.disabled = false;
+            }
         });
 
         document.getElementById("download-all-png").addEventListener("click", async event => {
             const button = event.currentTarget;
-            const cards = Array.from(document.querySelectorAll(".carousel-card"));
+            const selectedSlideIndex = currentSlideIndex;
             button.disabled = true;
+            previousSlideButton.disabled = true;
+            nextSlideButton.disabled = true;
+            currentSlideButton.disabled = true;
             try {
                 if (typeof JSZip !== "function") {
                     throw new Error("Library ZIP belum termuat. Periksa koneksi lalu muat ulang halaman.");
                 }
-                if (cards.length === 0) {
+                if (slideCards.length === 0) {
                     throw new Error("Tidak ada slide untuk diunduh.");
                 }
                 const archive = new JSZip();
-                for (let index = 0; index < cards.length; index += 1) {
-                    pngStatus.textContent = `Membuat PNG slide ${index + 1} dari ${cards.length}...`;
-                    const blob = await renderSlideBlob(cards[index]);
+                for (let index = 0; index < slideCards.length; index += 1) {
+                    showSlide(index);
+                    previousSlideButton.disabled = true;
+                    nextSlideButton.disabled = true;
+                    currentSlideButton.disabled = true;
+                    pngStatus.textContent = `Membuat PNG slide ${index + 1} dari ${slideCards.length}...`;
+                    const blob = await renderSlideBlob(slideCards[index]);
                     archive.file(`carousel-slide-${String(index + 1).padStart(2, "0")}.png`, blob);
                 }
                 pngStatus.textContent = "Menyusun satu file ZIP...";
@@ -326,12 +368,18 @@
                     "Paket ZIP terlalu lama dibuat. Silakan coba lagi."
                 );
                 downloadBlob(zipBlob, "carousel-slides.zip");
-                pngStatus.textContent = `${cards.length} PNG berhasil diunduh dalam carousel-slides.zip.`;
+                pngStatus.textContent = `${slideCards.length} PNG berhasil diunduh dalam carousel-slides.zip.`;
             } catch (error) {
                 pngStatus.textContent = error.message || "Slide gagal diunduh. Silakan coba lagi.";
             } finally {
+                showSlide(selectedSlideIndex);
                 button.disabled = false;
+                currentSlideButton.disabled = false;
             }
         });
+
+        if (slideItems.length > 0) {
+            showSlide(0);
+        }
     </script>
 {% endblock %}

@@ -234,13 +234,22 @@
             overflow: hidden;
         }
         .carousel-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
-            align-items: start;
-            gap: 22px;
-            padding: 20px;
+            display: flex;
+            justify-content: center;
+            padding: 20px 20px 10px;
         }
-        .slide-export-item { width: min(360px, 100%); }
+        .slide-export-item { width: min(400px, 100%); }
+        .carousel-controls {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+            padding: 0 20px 18px;
+        }
+        .carousel-arrow { min-width: 42px; font-size: 20px; line-height: 1; }
+        .carousel-position { min-width: 110px; text-align: center; font-weight: 650; }
+        .carousel-controls .png-status { flex: 1 1 100%; text-align: center; }
         .carousel-card {
             position: relative;
             width: 100%;
@@ -709,17 +718,16 @@
             font-weight: 800;
             letter-spacing: .08em;
         }
-        .png-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 12px; }
-        .png-actions button { min-height: 36px; padding: 6px 10px; font-size: 13px; }
         .png-status { min-height: 20px; color: #475569; font-size: 13px; }
         .png-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 0 20px 4px; }
         .png-toolbar button { background: #6d28d9; border-color: #6d28d9; }
         .png-toolbar .png-status { flex: 1 1 200px; }
         .point-card .point-text.single-point { margin-top: auto; margin-bottom: auto; }
         @media (max-width: 700px) {
-            .carousel-grid { grid-template-columns: 1fr; justify-items: center; padding: 16px; }
-            .slide-export-item { width: min(360px, 100%); }
+            .carousel-grid { padding: 16px 16px 10px; }
+            .slide-export-item { width: min(400px, 100%); }
             .png-toolbar { padding-right: 14px; padding-left: 14px; }
+            .carousel-controls { padding-right: 14px; padding-left: 14px; }
         }
         .copy-feedback { min-height: 22px; color: #166534; font-size: 13px; }
         @media (max-width: 700px) {
